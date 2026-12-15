@@ -1931,7 +1931,7 @@ function getComparisonText(currentCount, previousCount) {
         // 每行 → { text, toks:[{s, x(右緣)}] }
         async function pdfToLines(file) {
             const lib = await loadPdfJs();
-            const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+            const doc = await lib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
             const lines = [];
             for (let p = 1; p <= doc.numPages; p++) {
                 const items = (await (await doc.getPage(p)).getTextContent()).items.filter(it => it.str.trim());
