@@ -430,6 +430,7 @@
                 🗂️ 點擊選擇檔案，或將 JSON / 10年表 PDF 拖曳到此處（PDF 可多選）
             </div>
             <input type="file" id="jsonFileInput" accept=".json,.pdf" multiple style="display:none" onchange="handleJsonFileSelect(event)">
+            <button id="loadSampleBtn" onclick="finishImport(buildSampleData(), '', true)" style="border:1px solid #3B82F6; border-radius:8px; background:#fff; color:#1E3A8A; padding:10px 20px; margin-bottom:12px; font-size:0.95rem; cursor:pointer;">✨ 沒有檔案？載入範例資料（虛構）</button>
             <div id="jsonImportStatus" style="color:#d32f2f; font-size:0.9rem; min-height:20px; margin-bottom:12px;"></div>
             <p style="color:#aaa; font-size:0.8rem; margin:0;">
                 資料格式：JSON 陣列、NDJSON，或營業／非營業基金 10年表 PDF
@@ -460,6 +461,7 @@
             <select id="globalBaseYearSelector"></select>
         </div>
         <div class="theme-toggle-container">
+            <span id="sampleBadge" title="基金與金額皆為虛構；匯入正式資料後會自動清除範例" style="display:none; margin-right:8px; padding:4px 8px; border-radius:4px; background:#FEF3C7; color:#92400E; font-size:13px; white-space:nowrap;">⚠️ 範例資料（虛構）</span>
             <button id="toggleTheme">🌙 深色模式</button>
             <button id="importMoreBtn" onclick="openImportOverlay()" title="再匯入 JSON／PDF，與目前資料累加">📂 追加匯入</button>
             <button id="exportJsonBtn" onclick="exportLoadedJson()" title="下載目前載入的資料（含 PDF 轉換結果）">💾 匯出 JSON</button>
@@ -1878,6 +1880,7 @@ function getComparisonText(currentCount, previousCount) {
             document.getElementById('jsonImportStatus').textContent = '';
             document.getElementById('jsonFileInput').value = '';
             document.getElementById('jsonImportClose').style.display = '';
+            document.getElementById('loadSampleBtn').style.display = rawImportData && !sampleLoaded ? 'none' : ''; // 已有正式資料時不提供，避免覆蓋
             document.getElementById('jsonImportOverlay').style.display = 'flex';
         }
 
@@ -1889,7 +1892,58 @@ function getComparisonText(currentCount, previousCount) {
             if (!r['主管機關別']) r['主管機關別'] = o[0];
             if (!r['業別'] && o[1]) r['業別'] = o[1];
         }
-        function finishImport(parsed, note = '') {
+        let sampleLoaded = false;
+        function buildSampleData() { // 虛構資料，單位千元；107–116 年度
+            // [基金別, 名稱, 母基金(分基金才有), 主管機關, 業別, 107年收入, 年成長率, 各年餘絀率(循環), 起始年度, 國庫撥補占收入比]
+            const funds = [
+                ['營業基金', '示範電力公司', '', '示範經濟部主管', '示範產銷業務', 5.2e8, 0.03, [0.04, 0.05, 0.02, -0.06, -0.12, -0.08, 0.01, 0.03, 0.02, 0.03], 107, 0],
+                ['營業基金', '示範銀行', '', '示範財政部主管', '示範金融業務', 9e7, 0.04, [0.18, 0.2, 0.17, 0.19], 107, 0],
+                ['作業基金', '示範大學校務基金', '', '示範教育部主管', '示範教育文化', 0, 0, [], 107, 0],
+                ['作業基金', '示範第一大學校務基金', '示範大學校務基金', '示範教育部主管', '示範教育文化', 1.6e7, 0.03, [0.02, 0.01, 0.03], 107, 0.35],
+                ['作業基金', '示範第二大學校務基金', '示範大學校務基金', '示範教育部主管', '示範教育文化', 7e6, 0.02, [-0.03, -0.02, -0.04], 107, 0.45],
+                ['作業基金', '示範醫療作業基金', '', '示範衛福部主管', '示範醫療服務', 3.2e7, 0.05, [0.05, 0.07, -0.01, 0.04], 107, 0.05],
+                ['作業基金', '示範園區作業基金', '', '示範經濟部主管', '示範產銷業務', 1.2e7, 0.06, [0.1, 0.08, 0.12], 107, 0],
+                ['特別收入基金', '示範環境保護基金', '', '示範環境部主管', '示範環境保護', 8e6, 0.02, [0.06, 0.03, 0.02, 0.01, 0.02, -0.04, -0.05, -0.08, -0.1, -0.12], 107, 0.1],
+                ['特別收入基金', '示範長期照顧基金', '', '示範衛福部主管', '示範醫療服務', 2e7, 0.15, [0.3, 0.2, 0.1], 111, 0.6],
+                ['債務基金', '示範債務基金', '', '示範財政部主管', '示範債務管理', 7e8, 0.01, [0, 0.001, -0.001], 107, 0.2],
+                ['資本計畫基金', '示範國防建設基金', '', '示範國防部主管', '示範建設計畫', 1.5e7, -0.04, [0.15, -0.1, 0.05, -0.12], 107, 0.5]
+            ];
+            const rows = [];
+            funds.forEach(([type, name, parent, authority, industry, base, growth, margins, start, subsidy], i) => {
+                if (!margins.length) return; // 彙編基金由分基金加總
+                let retained = base * 0.5;
+                for (let y = start; y <= 116; y++) {
+                    const t = y - 107, income = Math.round(base * (1 + growth) ** t * (1 + 0.04 * Math.sin(t * 1.7 + i)));
+                    const net = Math.round(income * margins[t % margins.length]);
+                    const toTreasury = type === '營業基金' && net > 0 ? Math.round(net * 0.6) : 0;
+                    retained = Math.round(retained + net - toTreasury);
+                    const debt = Math.round(income * (type === '營業基金' ? 0.9 : 0.15) * (1 + 0.03 * t));
+                    const liabilities = Math.round(debt * 1.5), assets = liabilities + retained + Math.round(base * 1.2);
+                    rows.push({
+                        '基金別': type, '基金名稱': name, '基金層級': parent ? '分基金' : '彙編基金', '母基金': parent || name,
+                        '主管機關別': authority, '業別': industry, '基金編號': String(i + 1), '年度': String(y),
+                        '業務總收入': income, '業務總支出': income - net, '本期餘絀': net, '賸餘繳庫數': toTreasury,
+                        '購建固定資產': Math.round(income * (0.08 + 0.03 * Math.sin(t + i))),
+                        '國庫增撥基金': Math.round(income * subsidy * 0.1), '政府補助收入': Math.round(income * subsidy),
+                        '資產': assets, '現金': Math.round(assets * 0.12), '負債': liabilities, '長債餘額': debt, '累積賸餘': retained
+                    });
+                }
+            });
+            funds.forEach(([, name, , , , , , margins], i) => {
+                if (margins.length) return;
+                const totals = {};
+                rows.filter(r => r['母基金'] === name).forEach(r => {
+                    const t = totals[r['年度']] ||= { ...r, '基金名稱': name, '基金層級': '彙編基金', '基金編號': String(i + 1), ...Object.fromEntries(numericColumns.map(c => [c, 0])) };
+                    numericColumns.forEach(c => t[c] += r[c]);
+                });
+                rows.push(...Object.values(totals));
+            });
+            return rows;
+        }
+        function finishImport(parsed, note = '', isSample = false) {
+            if (isSample || sampleLoaded) rawImportData = null; // 範例不與正式資料混合
+            sampleLoaded = isSample;
+            document.getElementById('sampleBadge').style.display = isSample ? '' : 'none';
             parsed.forEach(fillFundOrg);
             const status = document.getElementById('jsonImportStatus');
             status.style.color = '#28a745';
@@ -1906,6 +1960,14 @@ function getComparisonText(currentCount, previousCount) {
                 processedData = parsed;
                 document.getElementById('jsonImportOverlay').style.display = 'none';
                 initializePlatform();
+                if (isSample) { // 預選各分頁條件，切過去就有圖表
+                    Object.entries({
+                        fundTypeSelectorOverview: ALL_TYPE, fundNameSelectorV2: '示範電力公司', fundNameSelectorV1: '示範電力公司',
+                        fundTypeSelectorV3: '營業基金', authoritySelectorV4: '示範衛福部主管', industrySelectorV5: '示範醫療服務',
+                        fundTypeSelectorManagement: '特別收入基金', conditionSelectorManagement: '3'
+                    }).forEach(([id, value]) => { document.getElementById(id).value = value; });
+                    openTab(null, 'viewOverview');
+                }
             }, 500);
         }
 
